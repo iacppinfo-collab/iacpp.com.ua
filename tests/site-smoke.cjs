@@ -29,7 +29,7 @@ assert.equal(documentRenderer(source), documentRenderer(original), 'Document mar
 for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) if (match[1].trim()) new vm.Script(match[1]);
 new vm.Script(fs.readFileSync(path.join(root, 'assets/site-forms.js'), 'utf8'));
 
-const routes = ['home', 'about', 'idea-history', 'board', 'structure', 'projects', 'psychologists', 'membership', 'education', 'programs', 'supervision', 'courses', 'webinars', 'contacts', 'documents', 'certification', 'legislation', 'news', 'partnership'].filter(route => membershipEnabled || route !== 'membership');
+const routes = ['home', 'about', 'idea-history', 'board', 'structure', 'projects', 'psychologists', 'membership', 'education', 'programs', 'supervision', 'courses', 'webinars', 'contacts', 'documents', 'certification', 'legislation', 'registry', 'news', 'partnership'].filter(route => membershipEnabled || route !== 'membership');
 const articles = ['july-practice-audit', 'emotion-wheel', 'child-learning-readiness', 'autumn-adaptation', 'psychologist-supervision', 'window-of-tolerance', 'life-on-hold'];
 const settled = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const go = async (page, route, lang = 'ua') => {
@@ -77,7 +77,7 @@ const visibleAnchor = async (page, id) => {
             width: innerWidth, scrollWidth: document.documentElement.scrollWidth,
             title: document.title, description: document.querySelector('meta[name="description"]').content,
             lang: document.documentElement.lang,
-            empty: [...document.querySelectorAll('main a')].filter(a => !a.getAttribute('href') || a.getAttribute('href') === '#').map(a => a.closest('.document-row')?.querySelector('h3')?.textContent || a.textContent.trim())
+            empty: [...document.querySelectorAll('main a')].filter(a => !a.closest('.leaflet-control-zoom') && (!a.getAttribute('href') || a.getAttribute('href') === '#')).map(a => a.closest('.document-row')?.querySelector('h3')?.textContent || a.textContent.trim())
           }));
           assert.ok(state.scrollWidth <= state.width, `${route}/${lang}/${width} has horizontal page overflow: ${state.scrollWidth}`);
           assert.equal(state.lang, lang === 'ua' ? 'uk' : 'en');

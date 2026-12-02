@@ -1773,12 +1773,17 @@ select:focus {
 </style>
   <link rel="stylesheet" href="assets/home-page.css?v=20261102-1">
 <link rel="stylesheet" href="assets/site-forms.css?v=20261109-1">
+<link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="assets/registry.css?v=20261201-1">
 </head>
 <body>
   <header class="site-header" data-header></header>
   <main id="main" tabindex="-1"></main>
   <footer class="site-footer" data-footer></footer>
 <script src="assets/site-forms.js?v=20261109-2"></script>
+<script src="assets/registry-config.js?v=20261202-1"></script>
+<script src="assets/registry-data.js?v=20261201-1"></script>
+<script src="assets/registry.js?v=20261201-1"></script>
   <script>
 // Content editing: change navigation, cards, pages, documents, courses, contacts and translations here.
 const LANG_KEY = "makpp-language";
@@ -1854,6 +1859,11 @@ const DATA = {
           ["Членство", "membership.html"],
           ["Законодавство", "legislation.html"]
         ]
+      },
+      {
+        label: "Реєстр",
+        href: "registry.html",
+        children: []
       },
       {
         label: "Новини",
@@ -2008,6 +2018,11 @@ const DATA = {
         ]
       },
       {
+        label: "Registry",
+        href: "registry.html",
+        children: []
+      },
+      {
         label: "News",
         href: "news.html",
         children: []
@@ -2094,6 +2109,11 @@ const DATA = {
 };
 
 DATA.ua.pages = {
+  registry: {
+    title: "Реєстр членів МАКПП",
+    lead: "Професійна спільнота в Україні та світі.",
+    sections: [["registry"]]
+  },
   about: {
     title: "Про асоціацію",
     lead: "МАКПП - професійна громадська організація, що об'єднує клінічних психологів, психотерапевтів та фахівців сфери психічного здоров'я.",
@@ -2470,6 +2490,11 @@ DATA.ua.pages = {
 };
 
 DATA.en.pages = {
+  registry: {
+    title: "IACPP member registry",
+    lead: "A professional community in Ukraine and around the world.",
+    sections: [["registry"]]
+  },
   about: {
     title: "About the association",
     lead: "IACPP is a professional non-governmental organization that unites clinical psychologists, psychotherapists and mental health specialists.",
@@ -2887,6 +2912,7 @@ function currentPageKey() {
 }
 
 function renderSite(lang = getLanguage()) {
+  window.MemberRegistry?.destroy();
   rememberFormDrafts();
   const data = DATA[lang];
   document.documentElement.lang = data.lang;
@@ -2903,6 +2929,7 @@ function renderSite(lang = getLanguage()) {
   }
   bindInteractions(data, lang);
   revealOnScroll();
+  if (currentPageKey() === "registry") window.MemberRegistry?.mount(lang);
 }
 
 function renderHeader(data, lang) {
@@ -3043,6 +3070,7 @@ function goalMapBlock(items) {
 
 function renderSection(section, data) {
   const type = section[0];
+  if (type === "registry") return '<section class="registry" id="member-registry"></section>';
   if (type === "text") return textBlock(section[1], section[2], section[3] || "");
   if (type === "cards") return cardsBlock(section[1], section[2], section[3], data, section[5] || "", "", section[4]);
   if (type === "membershipCards") return membershipComparisonBlock(section[3], data) + membershipCardsBlock(section[1], section[2], section[3]);
@@ -3274,6 +3302,7 @@ function revealOnScroll() {
 }
 
 const STANDALONE_ROUTES={"index.html":"home","about.html":"about","idea-history.html":"idea-history","board.html":"board","structure.html":"structure","documents.html":"documents","contacts.html":"contacts","projects.html":"projects","psychologists.html":"psychologists","membership.html":"membership","legislation.html":"legislation","certification.html":"certification","education.html":"education","programs.html":"programs","supervision.html":"supervision","courses.html":"courses","webinars.html":"webinars","news.html":"news","july-practice-audit.html":"july-practice-audit","emotion-wheel.html":"emotion-wheel","child-learning-readiness.html":"child-learning-readiness","partnership.html":"partnership"};
+STANDALONE_ROUTES["registry.html"] = "registry";
 const STANDALONE_FILES=Object.fromEntries(Object.entries(STANDALONE_ROUTES).map(([file,page])=>[page,file]));
 function standaloneRouteFromHash() {
   let raw = window.location.hash.slice(1);
