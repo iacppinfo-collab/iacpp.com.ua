@@ -59,7 +59,7 @@
     const profiles = [];
     for (let start = 0; ; start += 500) {
       const { data, error } = await db.from("registry_profiles").select(fields)
-        .eq("status", "published").eq("consent_confirmed", true).eq("verified", true)
+        .eq("status", "published")
         .order("id").range(start, start + 499).abortSignal(signal);
       if (error) throw error;
       profiles.push(...data);

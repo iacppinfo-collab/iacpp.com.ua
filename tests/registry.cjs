@@ -8,7 +8,12 @@ const { createPreviewServer } = require('../scripts/preview.cjs');
 const root = path.resolve(__dirname, '..');
 for (const file of ['registry.js', 'registry-data.js', 'registry-admin.js', 'registry-config.js']) new vm.Script(fs.readFileSync(path.join(root, 'assets', file), 'utf8'));
 const schema = fs.readFileSync(path.join(root, 'supabase/registry.sql'), 'utf8');
-assert.match(schema, /status = 'published' and consent_confirmed and verified/);
+const expectedSpecialties = {
+  ua: ['Клінічна психологія та психологія травми', 'Клінічна психологія та психотерапія дітей та підлітків', 'Клінічна психологія та сімейна психотерапія', 'Клінічна супервізія', 'Викладання психологічного консультування та психотерапія травми'],
+  en: ['Clinical psychology and trauma psychology', 'Clinical psychology and psychotherapy for children and adolescents', 'Clinical psychology and family psychotherapy', 'Clinical supervision', 'Teaching psychological counselling and trauma psychotherapy']
+};
+assert.match(schema, /using \(status = 'published'\)/);
+assert.doesNotMatch(schema, /status = 'published' and consent_confirmed|check \(status <> 'published'/);
 assert.match(schema, /alter table public\.registry_profiles enable row level security/);
 assert.match(schema, /alter table public\.registry_admins enable row level security/);
 assert.doesNotMatch(schema, /grant (?:all|delete).*to (?:anon|authenticated)/i);
@@ -94,11 +99,17 @@ assert.doesNotMatch(schema, /grant (?:all|delete).*to (?:anon|authenticated)/i);
         if (url.pathname === '/auth/v1/logout') return route.fulfill({ status: 204 });
         if (url.pathname === '/rest/v1/registry_admins') return json(allowed ? { user_id: userId } : null);
         if (url.pathname === '/rest/v1/registry_profiles') {
-          if (request.method() === 'GET') return json(url.searchParams.has('status') ? records.filter(p => p.status === 'published' && p.verified && p.consent_confirmed) : records);
+          if (request.method() === 'GET') {
+            assert.equal(url.searchParams.has('verified'), false);
+            assert.equal(url.searchParams.has('consent_confirmed'), false);
+            return json(url.searchParams.has('status') ? records.filter(p => p.status === 'published') : records);
+          }
           writes++;
           if (rejectSave) return json({ message: 'Mock unavailable', code: 'TEST' }, 503);
           const payload = request.postDataJSON();
-          const record = { ...payload, id: '22222222-2222-4222-8222-222222222222', updated_at: new Date().toISOString() };
+          assert.equal(Object.hasOwn(payload, 'verified'), false);
+          assert.equal(Object.hasOwn(payload, 'consent_confirmed'), false);
+          const record = { verified: false, consent_confirmed: false, ...records[0], ...payload, id: '22222222-2222-4222-8222-222222222222', updated_at: new Date().toISOString() };
           records[0] = record;
           return json(record, request.method() === 'POST' ? 201 : 200);
         }
@@ -114,33 +125,87 @@ assert.doesNotMatch(schema, /grant (?:all|delete).*to (?:anon|authenticated)/i);
     await panel.locator('#admin-password').fill('local-mock-password');
     await panel.locator('form button').click();
     await panel.locator('#profile-editor').waitFor();
+    for (const lang of ['en', 'ua']) {
+      await panel.locator(`[data-lang="${lang}"]`).click();
+      assert.equal(await panel.locator('[name="verified"], [name="consent_confirmed"]').count(), 0);
+      assert.equal(await panel.locator('#profile-editor input[type="checkbox"]').count(), 7);
+      assert.equal(await panel.locator('[name="specialties_ua"], [name="specialties_en"]').count(), 0);
+      assert.deepEqual(await panel.locator('.admin-specialty-options label span').allTextContents(), expectedSpecialties[lang]);
+      for (const width of [320, 1440]) {
+        await panel.setViewportSize({ width, height: 950 });
+        assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        await panel.screenshot({ path: path.join(os.tmpdir(), `makpp-admin-status-${lang}-${width}.png`), fullPage: true });
+      }
+    }
+    assert.equal(await panel.locator('[name="status"]').inputValue(), 'draft');
     const values = { member_number: 'TEST-001', country_code: 'UA', display_name_ua: 'Тестовий профіль', display_name_en: 'Test profile', country_name_ua: 'Україна', country_name_en: 'Ukraine', city_name_ua: 'Київ', city_name_en: 'Kyiv', latitude: '50.45', longitude: '30.52' };
     for (const [key, value] of Object.entries(values)) await panel.locator(`[name="${key}"]`).fill(value);
-    await panel.locator('[name="status"]').selectOption('published');
+    await panel.locator('[name="specialty"]').first().focus();
+    await panel.keyboard.press('Space');
+    assert.equal(await panel.locator('[name="specialty"]').first().isChecked(), true);
+    assert.notEqual(await panel.locator('[name="specialty"]').first().evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+    for (let index = 1; index < 5; index++) await panel.locator('[name="specialty"]').nth(index).check();
+    for (const width of [320, 1440]) {
+      await panel.setViewportSize({ width, height: 950 });
+      assert.equal(await panel.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await panel.locator('.admin-specialties').screenshot({ path: path.join(os.tmpdir(), `makpp-specialties-selected-${width}.png`) });
+    }
     await panel.locator('#profile-editor button').click();
-    assert.equal(writes, 0);
-    assert.match(await panel.locator('.admin-status').innerText(), /підтвердьте/);
-    await panel.locator('[name="verified"]').check();
-    await panel.locator('[name="consent_confirmed"]').check();
+    await panel.getByText('Профіль збережено.', { exact: true }).waitFor();
+    assert.equal(records[0].status, 'draft');
+    assert.deepEqual(records[0].specialties, expectedSpecialties);
+    for (const index of [1, 2, 4]) await panel.locator('[name="specialty"]').nth(index).uncheck();
+    const publicPage = await admin.newPage();
+    await publicPage.goto(`${base}/?lang=ua#registry`);
+    await publicPage.locator('.registry-empty').waitFor();
+    assert.equal(await publicPage.locator('.registry-member').count(), 0);
+    await panel.locator('[name="status"]').selectOption('published');
     rejectSave = true;
     await panel.locator('#profile-editor button').click();
     await panel.locator('.admin-status[data-error="true"]').waitFor();
     assert.equal(await panel.locator('[name="display_name_ua"]').inputValue(), 'Тестовий профіль');
+    assert.equal(await panel.locator('[name="specialty"]:checked').count(), 2);
     rejectSave = false;
     await panel.locator('#profile-editor button').click();
     await panel.getByText('Профіль збережено.', { exact: true }).waitFor();
     assert.equal(records[0].status, 'published');
-    const publicPage = await admin.newPage();
-    await publicPage.goto(`${base}/?lang=ua#registry`);
+    assert.equal(records[0].verified, false);
+    assert.equal(records[0].consent_confirmed, false);
+    assert.deepEqual(records[0].specialties, { ua: [expectedSpecialties.ua[0], expectedSpecialties.ua[3]], en: [expectedSpecialties.en[0], expectedSpecialties.en[3]] });
+    await panel.locator('[data-lang="en"]').click();
+    assert.equal(await panel.getByRole('checkbox', { name: expectedSpecialties.en[0], exact: true }).isChecked(), true);
+    assert.equal(await panel.getByRole('checkbox', { name: expectedSpecialties.en[3], exact: true }).isChecked(), true);
+    await panel.locator('[data-lang="ua"]').click();
+    await publicPage.reload();
     await publicPage.locator('.registry-member').waitFor();
     assert.equal(await publicPage.locator('.registry-demo-note').count(), 0);
     assert.equal(await publicPage.locator('.registry-summary strong').textContent(), '1');
+    for (const lang of ['ua', 'en']) {
+      await publicPage.goto(`${base}/?lang=${lang}#registry`);
+      await publicPage.locator('.registry-member').waitFor();
+      await publicPage.locator('#registry-specialty').selectOption(expectedSpecialties[lang][3]);
+      assert.equal(await publicPage.locator('.registry-member').count(), 1);
+      await publicPage.setViewportSize({ width: 320, height: 950 });
+      assert.equal(await publicPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    }
     await panel.locator('[name="status"]').selectOption('hidden');
     await panel.locator('#profile-editor button').click();
     await panel.getByText('Профіль збережено.', { exact: true }).waitFor();
     await publicPage.reload();
     await publicPage.locator('.registry-empty').waitFor();
     assert.equal(await publicPage.locator('.registry-member').count(), 0);
+    records[0].specialties = { ua: [' клінічна СУПЕРВІЗІЯ ', 'Раніше внесений тестовий напрям'], en: ['Clinical supervision', 'Previously saved test specialty'] };
+    await panel.locator('[data-reload]').click();
+    await panel.locator('.admin-specialty-previous').waitFor();
+    assert.equal(await panel.locator('.admin-specialty-options input:checked').count(), 1);
+    assert.equal(await panel.locator('.admin-specialty-previous input:checked').count(), 2);
+    await panel.locator('#profile-editor button').click();
+    await panel.getByText('Профіль збережено.', { exact: true }).waitFor();
+    assert.deepEqual(records[0].specialties, { ua: [expectedSpecialties.ua[3], 'Раніше внесений тестовий напрям'], en: [expectedSpecialties.en[3], 'Previously saved test specialty'] });
+    for (const checkbox of await panel.locator('[name="specialty"]').all()) await checkbox.uncheck();
+    await panel.locator('#profile-editor button').click();
+    await panel.getByText('Профіль збережено.', { exact: true }).waitFor();
+    assert.deepEqual(records[0].specialties, { ua: [], en: [] });
     await panel.locator('[data-signout]').click();
     await panel.locator('#admin-email').waitFor();
     allowed = false;
@@ -151,7 +216,7 @@ assert.doesNotMatch(schema, /grant (?:all|delete).*to (?:anon|authenticated)/i);
     assert.equal(await panel.locator('#profile-editor').count(), 0);
     assert.equal(realWrites, 0);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ languages: 2, widths: [320, 390, 768, 1440], searchAndFilters: 'passed', mapAndProfile: 'passed', hiddenMembership: 'preserved', mockedAdminWrites: writes, realWrites, liveDatabaseRLS: 'pending owner setup' }, null, 2));
+    console.log(JSON.stringify({ languages: 2, widths: [320, 390, 768, 1440], searchAndFilters: 'passed', mapAndProfile: 'passed', specialtySelectionAndTranslation: 'passed', legacySpecialtiesPreserved: true, statusOnlyPublication: 'passed', legacyFlagsUntouched: true, draftAndHiddenExcluded: true, unauthorisedAdminDenied: true, hiddenMembership: 'preserved', mockedAdminWrites: writes, realWrites, liveDatabaseRLS: 'not exercised by mocked tests' }, null, 2));
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));

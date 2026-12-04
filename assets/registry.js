@@ -3,7 +3,7 @@
   const words = {
     ua: {
       search: "Пошук", searchHint: "Ім'я або номер у реєстрі", country: "Країна", city: "Місто", specialty: "Спеціалізація", all: "Усі",
-      members: "Підтверджених членів", demo: "Демонстраційний профіль. Не є членом МАКПП.", map: "Карта", list: "Список", world: "Увесь світ",
+      members: "Профілів у реєстрі", demo: "Демонстраційний профіль. Не є членом МАКПП.", map: "Карта", list: "Список", world: "Увесь світ",
       profile: "Профіль", onMap: "На карті", close: "Закрити", loading: "Завантажуємо реєстр…", empty: "За цими умовами профілів немає.",
       reset: "Скинути фільтри", found: "Знайдено профілів", failed: "Не вдалося завантажити реєстр. Спробуйте ще раз.", retry: "Спробувати ще раз",
       mapFailed: "Карта зараз недоступна. Профілі можна переглянути у списку.", mapTilesFailed: "Підкладка карти недоступна. Список профілів працює.",
@@ -12,7 +12,7 @@
     },
     en: {
       search: "Search", searchHint: "Name or registry number", country: "Country", city: "City", specialty: "Specialisation", all: "All",
-      members: "Confirmed members", demo: "Demonstration profile. Not an IACPP member.", map: "Map", list: "List", world: "Whole world",
+      members: "Registry profiles", demo: "Demonstration profile. Not an IACPP member.", map: "Map", list: "List", world: "Whole world",
       profile: "Profile", onMap: "Show on map", close: "Close", loading: "Loading the registry…", empty: "No profiles match these filters.",
       reset: "Reset filters", found: "Profiles found", failed: "The registry could not be loaded. Please try again.", retry: "Try again",
       mapFailed: "The map is unavailable. Profiles are still available in the list.", mapTilesFailed: "The map background is unavailable. The profile list still works.",

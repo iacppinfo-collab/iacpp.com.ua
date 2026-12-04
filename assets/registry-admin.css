@@ -36,6 +36,15 @@ h2 { font-size: 1.15rem; font-weight: 500; }
 .admin-profiles [aria-pressed="true"] { border-color: var(--green); background: #edf4f1; }
 .admin-editor { padding-left: 28px; border-left: 1px solid var(--line); min-width: 0; }
 .admin-editor fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.admin-specialties legend { padding: 0; margin-bottom: 8px; font-size: .88rem; font-weight: 500; }
+.admin-specialty-options { display: grid; gap: 4px; }
+.admin-specialty-option { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+.admin-specialty-option:hover { background: #f0f4f5; }
+.admin-specialty-option:has(input:checked) { background: #edf4f1; border-color: #b4cdc5; }
+.admin-specialty-option input { width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--green); }
+.admin-specialty-option span { overflow-wrap: anywhere; }
+.admin-specialty-previous { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.admin-specialty-previous > p { margin: 0 0 6px; color: #596775; font-size: .88rem; }
 .admin-checks { display: grid; gap: 12px; }
 .admin-checks label { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; }
 .admin-checks input { margin-top: 5px; width: 18px; height: 18px; }

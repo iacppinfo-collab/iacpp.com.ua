@@ -29,10 +29,10 @@ create table public.registry_profiles (
   website_url text not null default '' check (website_url = '' or website_url ~ '^https://'),
   photo_url text not null default '' check (photo_url = '' or photo_url ~ '^https://'),
   status text not null default 'draft' check (status in ('draft', 'published', 'hidden')),
+  -- Legacy metadata only; publication is controlled by status, not these fields.
   consent_confirmed boolean not null default false,
   verified boolean not null default false,
   updated_at timestamptz not null default now(),
-  check (status <> 'published' or (consent_confirmed and verified)),
   check (jsonb_typeof(display_name) = 'object' and length(trim(display_name->>'ua')) > 0 and length(trim(display_name->>'en')) > 0
     and display_name ?& array['ua', 'en']),
   check (jsonb_typeof(country_name) = 'object' and country_name ?& array['ua', 'en']
@@ -62,7 +62,7 @@ grant insert, update on public.registry_profiles to authenticated;
 
 create policy "Only approved public profiles are readable"
   on public.registry_profiles for select to anon, authenticated
-  using (status = 'published' and consent_confirmed and verified);
+  using (status = 'published');
 create policy "Administrators can read drafts and hidden profiles"
   on public.registry_profiles for select to authenticated
   using (exists (select 1 from public.registry_admins where user_id = (select auth.uid())));
@@ -75,7 +75,7 @@ create policy "Administrators can update profiles"
   with check (exists (select 1 from public.registry_admins where user_id = (select auth.uid())));
 
 create index registry_profiles_public on public.registry_profiles (id)
-  where status = 'published' and consent_confirmed and verified;
+  where status = 'published';
 commit;
 
 -- After creating the owner's Auth user, an owner must run this separately:
