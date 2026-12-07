@@ -13,13 +13,13 @@ create policy "Administrators can read their own role"
 
 create table public.registry_profiles (
   id uuid primary key default gen_random_uuid(),
-  member_number text not null unique check (length(trim(member_number)) between 1 and 80),
-  display_name jsonb not null,
-  country_code text not null check (country_code ~ '^[A-Z]{2}$'),
-  country_name jsonb not null,
-  city_name jsonb not null,
-  latitude numeric(6,2) not null check (latitude between -85 and 85),
-  longitude numeric(6,2) not null check (longitude between -180 and 180),
+  member_number text unique check (length(trim(member_number)) between 1 and 80),
+  display_name jsonb not null default '{"ua":"","en":""}',
+  country_code text check (country_code ~ '^[A-Z]{2}$'),
+  country_name jsonb not null default '{"ua":"","en":""}',
+  city_name jsonb not null default '{"ua":"","en":""}',
+  latitude numeric(6,2) check (latitude between -85 and 85),
+  longitude numeric(6,2) check (longitude between -180 and 180),
   specialties jsonb not null default '{"ua":[],"en":[]}',
   languages jsonb not null default '{"ua":[],"en":[]}',
   modes text[] not null default '{}'
@@ -33,12 +33,9 @@ create table public.registry_profiles (
   consent_confirmed boolean not null default false,
   verified boolean not null default false,
   updated_at timestamptz not null default now(),
-  check (jsonb_typeof(display_name) = 'object' and length(trim(display_name->>'ua')) > 0 and length(trim(display_name->>'en')) > 0
-    and display_name ?& array['ua', 'en']),
-  check (jsonb_typeof(country_name) = 'object' and country_name ?& array['ua', 'en']
-    and length(trim(country_name->>'ua')) > 0 and length(trim(country_name->>'en')) > 0),
-  check (jsonb_typeof(city_name) = 'object' and city_name ?& array['ua', 'en']
-    and length(trim(city_name->>'ua')) > 0 and length(trim(city_name->>'en')) > 0),
+  constraint registry_profiles_display_name_shape check (jsonb_typeof(display_name) = 'object' and display_name ?& array['ua', 'en']),
+  constraint registry_profiles_country_name_shape check (jsonb_typeof(country_name) = 'object' and country_name ?& array['ua', 'en']),
+  constraint registry_profiles_city_name_shape check (jsonb_typeof(city_name) = 'object' and city_name ?& array['ua', 'en']),
   check (jsonb_typeof(bio) = 'object'),
   check (specialties ?& array['ua', 'en'] and jsonb_typeof(specialties->'ua') = 'array' and jsonb_typeof(specialties->'en') = 'array'),
   check (languages ?& array['ua', 'en'] and jsonb_typeof(languages->'ua') = 'array' and jsonb_typeof(languages->'en') = 'array')

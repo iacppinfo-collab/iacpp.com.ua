@@ -66,10 +66,13 @@
       if (data.length < 500) return profiles;
     }
   }
-  const text = (value, lang) => typeof value === "object" && value !== null ? value[lang] || "" : "";
+  const text = (value, lang) => typeof value?.[lang] === "string" ? value[lang] : "";
+  const localizedText = (value, lang) => text(value, lang).trim() || text(value, lang === "ua" ? "en" : "ua").trim();
   const list = (value, lang) => Array.isArray(value?.[lang]) ? value[lang] : [];
+  const hasCoordinates = profile => [[profile.latitude, -85, 85], [profile.longitude, -180, 180]].every(([value, min, max]) =>
+    value !== null && value !== undefined && String(value).trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max);
   const safeURL = value => {
     try { const url = new URL(value); return url.protocol === "https:" ? url.href : ""; } catch (_error) { return ""; }
   };
-  window.RegistryData = { configured, getClient, publicProfiles, loadScript, text, list, safeURL, demo };
+  window.RegistryData = { configured, getClient, publicProfiles, loadScript, text, localizedText, list, hasCoordinates, safeURL, demo };
 })();

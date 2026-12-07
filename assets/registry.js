@@ -2,6 +2,7 @@
   "use strict";
   const words = {
     ua: {
+      unnamed: "Профіль без імені", mapLocation: "Місце діяльності",
       search: "Пошук", searchHint: "Ім'я або номер у реєстрі", country: "Країна", city: "Місто", specialty: "Спеціалізація", all: "Усі",
       members: "Профілів у реєстрі", demo: "Демонстраційний профіль. Не є членом МАКПП.", map: "Карта", list: "Список", world: "Увесь світ",
       profile: "Профіль", onMap: "На карті", close: "Закрити", loading: "Завантажуємо реєстр…", empty: "За цими умовами профілів немає.",
@@ -11,6 +12,7 @@
       website: "Вебсайт", contact: "Електронна пошта", noContact: "Демонстраційний профіль не приймає звернень.", cityGroup: "Профілі у місті"
     },
     en: {
+      unnamed: "Unnamed profile", mapLocation: "Practice location",
       search: "Search", searchHint: "Name or registry number", country: "Country", city: "City", specialty: "Specialisation", all: "All",
       members: "Registry profiles", demo: "Demonstration profile. Not an IACPP member.", map: "Map", list: "List", world: "Whole world",
       profile: "Profile", onMap: "Show on map", close: "Close", loading: "Loading the registry…", empty: "No profiles match these filters.",
@@ -45,8 +47,17 @@
       root.querySelector("button").onclick = () => mount(lang);
       return;
     }
-    const name = profile => RegistryData.text(profile.display_name, lang);
-    const location = profile => `${RegistryData.text(profile.city_name, lang)}, ${RegistryData.text(profile.country_name, lang)}`;
+    const name = profile => RegistryData.localizedText(profile.display_name, lang) || c.unnamed;
+    const countryName = profile => RegistryData.localizedText(profile.country_name, lang) || profile.country_code || "";
+    const cityName = profile => RegistryData.localizedText(profile.city_name, lang);
+    const countryKey = profile => profile.country_code || countryName(profile);
+    const cityKey = profile => `${countryKey(profile)}:${cityName(profile)}`;
+    const location = profile => [cityName(profile), countryName(profile)].filter(Boolean).join(", ");
+    const paragraph = (value, className) => value ? `<p class="${className}">${esc(value)}</p>` : "";
+    const details = profile => paragraph(location(profile), "registry-location")
+      + paragraph(RegistryData.list(profile.specialties, lang).join(" · "), "registry-detail")
+      + paragraph(RegistryData.list(profile.languages, lang).length ? `${c.languages}: ${RegistryData.list(profile.languages, lang).join(", ")}` : "", "registry-detail")
+      + paragraph((profile.modes || []).map(m => c[m]).filter(Boolean).join(" · "), "registry-detail");
     const select = (id, label) => `<div class="registry-field"><label for="registry-${id}">${label}</label><select id="registry-${id}"><option value="">${c.all}</option></select></div>`;
     const realCount = state.profiles.filter(p => !p.demo).length;
     root.dataset.view = matchMedia("(max-width: 900px)").matches ? "list" : "map";
@@ -62,40 +73,40 @@
     const dialog = root.querySelector("dialog");
     const setOptions = (element, values) => {
       const saved = element.value;
-      element.innerHTML = `<option value="">${c.all}</option>` + [...new Map(values).entries()].sort((a, b) => a[1].localeCompare(b[1], lang === "ua" ? "uk" : "en")).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
+      element.innerHTML = `<option value="">${c.all}</option>` + [...new Map(values.filter(([value, label]) => value && label)).entries()].sort((a, b) => a[1].localeCompare(b[1], lang === "ua" ? "uk" : "en")).map(([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join("");
       if ([...element.options].some(o => o.value === saved)) element.value = saved;
     };
-    setOptions(country, state.profiles.map(p => [p.country_code, RegistryData.text(p.country_name, lang)]));
+    setOptions(country, state.profiles.map(p => [countryKey(p), countryName(p)]));
     setOptions(specialty, state.profiles.flatMap(p => RegistryData.list(p.specialties, lang).map(s => [s, s])));
-    const updateCities = () => setOptions(city, state.profiles.filter(p => !country.value || p.country_code === country.value).map(p => [`${p.country_code}:${RegistryData.text(p.city_name, lang)}`, RegistryData.text(p.city_name, lang)]));
+    const updateCities = () => setOptions(city, state.profiles.filter(p => !country.value || countryKey(p) === country.value).map(p => [cityKey(p), cityName(p)]));
     updateCities();
     function avatar(profile) {
       const url = RegistryData.safeURL(profile.photo_url);
-      const initials = name(profile).split(/\s+/).slice(0, 2).map(s => s[0]).join("");
+      const initials = RegistryData.localizedText(profile.display_name, lang).split(/\s+/).slice(0, 2).map(s => s[0]).join("");
       return `<span class="registry-avatar" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(initials)}</span>`;
     }
     function openProfile(profile) {
       const website = RegistryData.safeURL(profile.website_url);
       const email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.public_email || "") ? profile.public_email : "";
-      dialog.querySelector(".registry-dialog-body").innerHTML = `${profile.demo ? `<p class="registry-demo-note">${c.demo}</p>` : ""}<h2 id="registry-profile-title">${esc(name(profile))}</h2><p class="registry-number">${esc(profile.member_number)}</p><p class="registry-location">${esc(location(profile))}</p><p>${esc(RegistryData.text(profile.bio, lang))}</p><p>${esc(RegistryData.list(profile.specialties, lang).join(" · "))}</p><p>${c.languages}: ${esc(RegistryData.list(profile.languages, lang).join(", "))}</p><p>${(profile.modes || []).map(m => c[m]).filter(Boolean).join(" · ")}</p>${profile.demo ? `<p>${c.noContact}</p>` : `${email ? `<p><a href="mailto:${esc(email)}">${c.contact}: ${esc(email)}</a></p>` : ""}${website ? `<p><a href="${esc(website)}" target="_blank" rel="noopener noreferrer">${c.website}</a></p>` : ""}`}`;
+      dialog.querySelector(".registry-dialog-body").innerHTML = `${profile.demo ? `<p class="registry-demo-note">${c.demo}</p>` : ""}<h2 id="registry-profile-title">${esc(name(profile))}</h2>${paragraph(profile.member_number, "registry-number")}${paragraph(RegistryData.localizedText(profile.bio, lang), "registry-detail")}${details(profile)}${profile.demo ? `<p>${c.noContact}</p>` : `${email ? `<p><a href="mailto:${esc(email)}">${c.contact}: ${esc(email)}</a></p>` : ""}${website ? `<p><a href="${esc(website)}" target="_blank" rel="noopener noreferrer">${c.website}</a></p>` : ""}`}`;
       if (!dialog.open) dialog.showModal();
     }
     dialog.querySelector("button").onclick = () => dialog.close();
     dialog.addEventListener("click", event => { if (event.target === dialog) { const r = dialog.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close(); } });
     function renderResults() {
       const query = search.value.trim().toLocaleLowerCase();
-      state.filtered = state.profiles.filter(p => (!country.value || p.country_code === country.value)
-        && (!city.value || city.value === `${p.country_code}:${RegistryData.text(p.city_name, lang)}`)
+      state.filtered = state.profiles.filter(p => (!country.value || countryKey(p) === country.value)
+        && (!city.value || city.value === cityKey(p))
         && (!specialty.value || RegistryData.list(p.specialties, lang).includes(specialty.value))
-        && (!query || `${name(p)} ${p.member_number}`.toLocaleLowerCase().includes(query)));
+        && (!query || `${name(p)} ${p.member_number || ""}`.toLocaleLowerCase().includes(query)));
       root.querySelector(".registry-count").textContent = `${c.found}: ${state.filtered.length}`;
       const results = root.querySelector(".registry-results");
-      results.innerHTML = state.filtered.length ? state.filtered.map(p => `<article class="registry-member">${p.demo ? `<span class="registry-badge">${lang === "ua" ? "Демо · не справжній член" : "Demo · not a real member"}</span>` : ""}<div class="registry-member-head">${avatar(p)}<div><h3>${esc(name(p))}</h3><div class="registry-number">${esc(p.member_number)}</div></div></div><p class="registry-location">${esc(location(p))}</p><p class="registry-detail">${esc(RegistryData.list(p.specialties, lang).join(" · "))}</p><p class="registry-detail">${c.languages}: ${esc(RegistryData.list(p.languages, lang).join(", "))}</p><p class="registry-detail">${(p.modes || []).map(m => c[m]).filter(Boolean).join(" · ")}</p><div class="registry-member-actions"><button class="registry-command primary" type="button" data-profile="${esc(p.id)}">${c.profile}</button><button class="registry-command" type="button" data-map-profile="${esc(p.id)}">${c.onMap}</button></div></article>`).join("") : `<div class="registry-empty"><p>${c.empty}</p><button class="registry-command" type="button" data-reset>${c.reset}</button></div>`;
+      results.innerHTML = state.filtered.length ? state.filtered.map(p => `<article class="registry-member">${p.demo ? `<span class="registry-badge">${lang === "ua" ? "Демо · не справжній член" : "Demo · not a real member"}</span>` : ""}<div class="registry-member-head">${avatar(p)}<div><h3>${esc(name(p))}</h3>${paragraph(p.member_number, "registry-number")}</div></div>${details(p)}<div class="registry-member-actions"><button class="registry-command primary" type="button" data-profile="${esc(p.id)}">${c.profile}</button>${RegistryData.hasCoordinates(p) ? `<button class="registry-command" type="button" data-map-profile="${esc(p.id)}">${c.onMap}</button>` : ""}</div></article>`).join("") : `<div class="registry-empty"><p>${c.empty}</p><button class="registry-command" type="button" data-reset>${c.reset}</button></div>`;
       results.querySelectorAll("[data-profile]").forEach(button => button.onclick = () => openProfile(state.filtered.find(p => p.id === button.dataset.profile)));
       results.querySelectorAll("[data-map-profile]").forEach(button => button.onclick = async () => {
         const profile = state.filtered.find(p => p.id === button.dataset.mapProfile);
         await setView("map");
-        if (state.map) { state.map.setView([profile.latitude, profile.longitude], 6); state.markers.get(profile.id)?.openPopup(); }
+        if (state.map && RegistryData.hasCoordinates(profile)) { state.map.setView([profile.latitude, profile.longitude], 6); state.markers.get(profile.id)?.openPopup(); }
       });
       results.querySelector("[data-reset]")?.addEventListener("click", () => { search.value = country.value = city.value = specialty.value = ""; updateCities(); renderResults(); });
       renderMarkers();
@@ -106,8 +117,8 @@
       state.markers = new Map();
       const cities = new Map();
       for (const profile of state.filtered) {
-        if (!Number.isFinite(Number(profile.latitude)) || !Number.isFinite(Number(profile.longitude))) continue;
-        const key = `${profile.country_code}:${RegistryData.text(profile.city_name, lang)}`;
+        if (!RegistryData.hasCoordinates(profile)) continue;
+        const key = countryKey(profile) && cityName(profile) ? cityKey(profile) : `${profile.latitude}:${profile.longitude}`;
         if (!cities.has(key)) cities.set(key, []);
         cities.get(key).push(profile);
       }
@@ -115,10 +126,10 @@
         const first = profiles[0];
         const marker = L.marker([Number(first.latitude), Number(first.longitude)], {
           icon: L.divIcon({ className: `registry-pin${first.demo ? " is-demo" : ""}`, html: String(profiles.length), iconSize: [36, 36], iconAnchor: [18, 18] }),
-          title: `${location(first)}: ${profiles.length}`, alt: `${location(first)}: ${profiles.length}`, keyboard: true
+          title: `${location(first) || c.mapLocation}: ${profiles.length}`, alt: `${location(first) || c.mapLocation}: ${profiles.length}`, keyboard: true
         }).addTo(state.layer);
         const popup = document.createElement("div");
-        const title = document.createElement("strong"); title.textContent = location(first); popup.append(title);
+        const title = document.createElement("strong"); title.textContent = location(first) || c.mapLocation; popup.append(title);
         for (const profile of profiles) {
           const button = document.createElement("button"); button.type = "button"; button.textContent = name(profile); button.onclick = () => openProfile(profile); popup.append(button); state.markers.set(profile.id, marker);
         }
