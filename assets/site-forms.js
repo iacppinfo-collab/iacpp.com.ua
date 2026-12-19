@@ -1,8 +1,12 @@
 const MEMBERSHIP_ANNUAL_FEE = 600;
 const FORM_TOPICS = ["membership", "education", "partnership", "media"];
 const FORM_RECIPIENT = "iacpp.info@gmail.com";
-const FORM_ENDPOINT = `https://formsubmit.co/ajax/${FORM_RECIPIENT}`;
-const FORM_TIMEOUT_MS = 20000;
+const WEB3FORMS_ACCESS_KEY = document.querySelector('meta[name="web3forms-access-key"]')?.content.trim();
+// Choose one recipient service before submitting. Never replay a request on another service.
+const FORM_SERVICE = WEB3FORMS_ACCESS_KEY
+  ? { name: "Web3Forms", endpoint: "https://api.web3forms.com/submit", privacy: "https://web3forms.com/privacy", timeout: 30000 }
+  : { name: "FormSubmit", endpoint: `https://formsubmit.co/ajax/${FORM_RECIPIENT}`, privacy: "https://formsubmit.co/privacy.pdf", timeout: 135000 };
+const FORM_SLOW_NOTICE_MS = 12000;
 const formDrafts = new Map();
 const formDeliveryStates = new Map();
 let pendingFormFocus = "";
@@ -52,10 +56,16 @@ function formCopy(data) {
     missing: "Заповніть це обов'язкове поле.", email: "Вкажіть коректний email, наприклад name@example.com.",
     invalid: "Перевірте виділені поля. Звернення не надіслано.",
     failed: "Звернення не надіслано: сервіс надсилання наразі не прийняв запит. Дані залишилися у формі. Спробуйте пізніше або напишіть нам напряму.",
-    uncertain: "Не вдалося підтвердити надсилання через проблему зі з'єднанням. Дані залишилися у формі. Ви можете написати нам напряму; повторне надсилання може створити дублікат звернення.",
+    uncertain: "Сайт не отримав підтвердження від поштового сервісу.",
+    timeout: "Поштовий сервіс не відповів вчасно.",
+    unexpected: "Поштовий сервіс повернув відповідь без підтвердження.",
+    unconfirmed: "Дані залишилися у формі. Звернення могло надійти, тому повторне надсилання може створити дублікат.",
+    limited: "Поштовий сервіс тимчасово обмежив кількість запитів. Дані залишилися у формі. Спробуйте пізніше або напишіть нам напряму.",
     activation: "Отримання звернень через сайт ще потребує підтвердження пошти з боку Асоціації. Дані залишилися у формі. Поки що напишіть нам напряму.",
     sent: "Звернення передано сервісу надсилання. Дякуємо!",
-    sending: "Надсилаємо звернення...", emailAction: "Відкрити лист у поштовій програмі"
+    sending: "Надсилаємо звернення...",
+    waiting: "Ще чекаємо на підтвердження від поштового сервісу. Залиште сторінку відкритою. Повторно надсилати звернення не потрібно.",
+    emailAction: `Написати на ${FORM_RECIPIENT}`
   } : {
     required: "Required field", note: "Fields marked * are required.", course: "Course / webinar",
     delivery: "Your name, email and request details are processed through",
@@ -63,10 +73,16 @@ function formCopy(data) {
     missing: "Complete this required field.", email: "Enter a valid email, such as name@example.com.",
     invalid: "Check the highlighted fields. Your request has not been sent.",
     failed: "Your request has not been sent: the delivery service did not accept it. Your information remains in the form. Please try later or email us directly.",
-    uncertain: "We could not confirm submission because of a connection problem. Your information remains in the form. You can email us directly; submitting again may create a duplicate request.",
+    uncertain: "The website received no confirmation from the email service.",
+    timeout: "The email service did not respond in time.",
+    unexpected: "The email service returned a response without confirmation.",
+    unconfirmed: "Your information remains in the form. Your request may have arrived, so sending it again could create a duplicate.",
+    limited: "The email service has temporarily limited requests. Your information remains in the form. Please try later or email us directly.",
     activation: "Website submissions still require email verification by the Association. Your information remains in the form. Please email us directly for now.",
     sent: "Your request has been accepted by the delivery service. Thank you!",
-    sending: "Sending your request...", emailAction: "Open email in your mail app"
+    sending: "Sending your request...",
+    waiting: "Still waiting for the email service to confirm your request. Please keep this page open. No need to submit again.",
+    emailAction: `Email ${FORM_RECIPIENT}`
   };
 }
 
@@ -84,8 +100,8 @@ function accessibleContactForm(data, title, requestedId) {
   const mark = `<span class="required-mark" aria-hidden="true">*</span><span class="visually-hidden"> (${c.required})</span>`;
   const error = name => `<span class="field-error" id="${id}-${name}-error"></span>`;
   const attrs = name => `required aria-describedby="${id}-${name}-error"`;
-  const withPhone = id === "join-form";
-  const messageRequired = id !== "join-form";
+  const withPhone = id === "join-form" || id === "partnership-form";
+  const messageRequired = id === "contact-form";
   const phoneField = withPhone ? `<div class="field">
         <label for="phone">${f.phone}</label>
         <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="32" placeholder="+380 XX XXX XX XX" aria-describedby="${id}-phone-error">
@@ -96,8 +112,8 @@ function accessibleContactForm(data, title, requestedId) {
   const topicOptions = f.options.map((label, index) => ({ label, value: FORM_TOPICS[index] }))
     .filter(option => applicationOnly ? option.value === "membership" : MEMBERSHIP_ENABLED || option.value !== "membership")
     .map(option => `<option value="${option.value}">${option.label}</option>`).join("");
-  const deliveryNote = id !== "join-form"
-    ? `<p class="form-availability">${c.delivery} <a href="https://formsubmit.co/privacy.pdf" target="_blank" rel="noopener noreferrer">FormSubmit</a>. ${c.privacy}</p>`
+  const deliveryNote = id === "contact-form"
+    ? `<p class="form-availability">${c.delivery} <a href="${FORM_SERVICE.privacy}" target="_blank" rel="noopener noreferrer">${FORM_SERVICE.name}</a>. ${c.privacy}</p>`
     : "";
   return `<section id="${id}" class="form-shell"><${heading} class="section-title" id="${id}-title">${title}</${heading}>${feeNote}<p class="form-required-note">${c.note}</p>${deliveryNote}<form class="form-grid" data-inquiry-form="${id}" novalidate aria-labelledby="${id}-title"><input class="form-honeypot" type="text" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true">
       <div class="field${withPhone ? " field-full" : ""}"><label for="name">${withPhone ? f.fullName : f.name} ${mark}</label><input id="name" name="name" type="text" autocomplete="name" maxlength="200" placeholder="${withPhone ? f.fullNamePlaceholder : f.namePlaceholder}" ${attrs("name")}>${error("name")}</div>
@@ -130,21 +146,21 @@ function inquiryPayload(form, data) {
     ...(form.dataset.inquiryForm === "join-form" ? { membership_fee: membershipPrice(data) } : {}),
     ...(level ? { membership_level: level } : {}),
     ...(course ? { course } : {}),
-    _subject: `${data.footer.title}: ${topic}${course ? `: ${course}` : ""}`,
-    _replyto: form.elements.email.value.trim(), _template: "table", _honey: "", _url: url.href
+    subject: `${data.footer.title}: ${topic}${course ? `: ${course}` : ""}`,
+    page_url: url.href
   };
 }
 
 function inquiryMailto(payload, data, id) {
   const body = [
-    `${id === "join-form" ? data.form.fullName : data.form.name}: ${payload.name}`,
+    `${id === "contact-form" ? data.form.name : data.form.fullName}: ${payload.name}`,
     payload.phone ? `${data.form.phone}: ${payload.phone}` : "",
     `${data.form.email}: ${payload.email}`,
     payload.membership_level ? `${data.form.membershipLevel}: ${payload.membership_level}` : "",
     payload.membership_fee ? `${data.form.membershipFee}: ${payload.membership_fee}` : "",
     payload.course ? `${formCopy(data).course}: ${payload.course}` : "", payload.message
   ].filter(Boolean).join("\n");
-  return `mailto:${FORM_RECIPIENT}?subject=${encodeURIComponent(payload._subject)}&body=${encodeURIComponent(body)}`;
+  return `mailto:${FORM_RECIPIENT}?subject=${encodeURIComponent(payload.subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function renderFormDeliveryState(form, data) {
@@ -158,14 +174,47 @@ function renderFormDeliveryState(form, data) {
   button.disabled = busy;
   button.textContent = busy ? c.sending : data.form.submit;
   status.dataset.state = state?.status || "";
-  status.textContent = state ? c[state.status] : "";
-  mail.hidden = !state?.mailto || !["failed", "uncertain", "activation"].includes(state.status);
+  const unconfirmed = ["uncertain", "timeout", "unexpected"].includes(state?.status);
+  const message = busy && state.slow ? c.waiting : state && c[state.status];
+  status.textContent = message ? message + (unconfirmed ? " " + c.unconfirmed : "") : "";
+  mail.hidden = !state?.mailto || busy || state.status === "sent";
   mail.href = state?.mailto || `mailto:${FORM_RECIPIENT}`;
 }
 
 function refreshFormDeliveryState(id) {
   const form = document.querySelector(`[data-inquiry-form="${id}"]`);
   if (form) renderFormDeliveryState(form, DATA[getLanguage()]);
+}
+
+function inquiryRequest(payload) {
+  if (WEB3FORMS_ACCESS_KEY) {
+    return {
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, access_key: WEB3FORMS_ACCESS_KEY })
+    };
+  }
+  const { subject, page_url, ...fields } = payload;
+  return {
+    headers: { Accept: "application/json" },
+    body: new URLSearchParams({
+      ...fields, _subject: subject, _url: page_url, _replyto: fields.email, _template: "table", _honey: ""
+    })
+  };
+}
+
+async function sendInquiry(payload, signal) {
+  const response = await fetch(FORM_SERVICE.endpoint, {
+    method: "POST", credentials: "omit", redirect: "error", signal, ...inquiryRequest(payload)
+  });
+  if (response.status === 429) return "limited";
+  if (response.status === 408 || response.status >= 500) return "uncertain";
+  if (!response.ok) return "failed";
+  const result = await response.json();
+  if (typeof result?.message === "string" && /activat|verif|confirm|check.{0,20}(email|inbox)/i.test(result.message)) return "activation";
+  // Web3Forms returns a boolean; FormSubmit also uses strings.
+  if (result?.success === true || (!WEB3FORMS_ACCESS_KEY && result?.success === "true")) return "sent";
+  if (result?.success === false || result?.success === "false") return "failed";
+  return "unexpected";
 }
 
 // Drafts remain only in memory; no personal information is persisted to storage.
@@ -256,26 +305,18 @@ function bindInquiryForms(data) {
       }
       refreshFormDeliveryState(id);
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), FORM_TIMEOUT_MS);
+      const slowNotice = setTimeout(() => {
+        state.slow = true;
+        refreshFormDeliveryState(id);
+      }, FORM_SLOW_NOTICE_MS);
+      const timeout = setTimeout(() => controller.abort(), FORM_SERVICE.timeout);
       try {
-        const response = await fetch(FORM_ENDPOINT, {
-          method: "POST", credentials: "omit", signal: controller.signal,
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(payload)
-        });
-        if (!response.ok) {
-          state.status = "failed";
-          return;
-        }
-        const result = await response.json();
-        // Acceptance by the service does not prove delivery to the recipient's inbox.
-        if (typeof result?.message === "string" && /activat|verif|confirm|check.{0,20}(email|inbox)/i.test(result.message)) state.status = "activation";
-        else if (result?.success === true || result?.success === "true") state.status = "sent";
-        else if (result?.success === false || result?.success === "false") state.status = "failed";
-        else state.status = "uncertain";
-      } catch (_error) {
-        state.status = "uncertain";
+        state.status = await sendInquiry(payload, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) state.status = "timeout";
+        else state.status = error instanceof SyntaxError ? "unexpected" : "uncertain";
       } finally {
+        clearTimeout(slowNotice);
         clearTimeout(timeout);
         refreshFormDeliveryState(id);
       }

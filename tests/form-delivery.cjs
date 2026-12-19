@@ -1,13 +1,17 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const os = require('node:os');
-const { pathToFileURL } = require('node:url');
+const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const endpoint = 'https://formsubmit.co/ajax/iacpp.info@gmail.com';
-const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
+const base = 'https://makpp.test/';
+const root = path.resolve(__dirname, '..');
+const source = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
-(async () => {
+async function verify(web3) {
+  const endpoint = web3 ? 'https://api.web3forms.com/submit' : 'https://formsubmit.co/ajax/iacpp.info@gmail.com';
+  const key = web3 ? '00000000-0000-4000-8000-000000000001' : '';
+  const html = source.replace(/name="web3forms-access-key" content="[^"]*"/, `name="web3forms-access-key" content="${key}"`);
   const browser = await chromium.launch({ headless: true, channel: process.env.BROWSER_CHANNEL || 'msedge' });
   const requests = [];
   const errors = [];
@@ -16,21 +20,32 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
   let release;
   try {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
-    // Every non-read request is fulfilled or aborted locally, never sent to a service.
+    // Serve both configurations locally. No request leaves the test browser.
     await context.route('**/*', async route => {
       const request = route.request();
-      if (['GET', 'HEAD'].includes(request.method())) return route.continue();
+      const url = new URL(request.url());
+      if (['GET', 'HEAD'].includes(request.method())) {
+        if (url.origin !== new URL(base).origin) return route.abort();
+        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+        if (/^\/assets\/[\w./-]+$/.test(url.pathname)) return route.fulfill({ path: path.join(root, url.pathname) });
+        return route.abort();
+      }
+      if (request.url() === endpoint && request.method() === 'OPTIONS') {
+        return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' } });
+      }
       if (request.url() !== endpoint || request.method() !== 'POST') {
         unexpectedRequests += 1;
         return route.abort();
       }
+      const contentType = web3 ? 'application/json' : 'application/x-www-form-urlencoded';
+      if (!request.headers()['content-type']?.startsWith(contentType)) unexpectedRequests++;
       requests.push(request.postDataJSON());
       if (mode === 'hold') await new Promise(resolve => { release = resolve; });
       if (mode === 'network') return route.abort('failed');
       if (mode === 'timeout') return;
       if (mode === 'html') return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Unexpected response</p>' });
       const responses = {
-        success: { success: 'true', message: 'Form submitted successfully.' },
+        success: web3 ? { success: true, body: { message: 'Email sent successfully!' } } : { success: 'true', message: 'Form submitted successfully.' },
         boolean: { success: true },
         hold: { success: true },
         rejected: { success: 'false', message: 'Unable to submit form.' },
@@ -44,11 +59,7 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
     });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
-    // Exercise the real abort path without waiting twenty seconds for the timeout case.
-    await page.addInitScript(() => {
-      const nativeTimeout = window.setTimeout;
-      window.setTimeout = (callback, delay, ...args) => nativeTimeout(callback, window.__shortFormTimeout && delay === 20000 ? 50 : delay, ...args);
-    });
+    await page.clock.install();
     const go = async (route = 'contacts', lang = 'ua') => {
       await page.goto(`${base}?lang=${lang}#${route}`, { waitUntil: 'domcontentloaded' });
       await page.reload({ waitUntil: 'domcontentloaded' });
@@ -77,14 +88,14 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
       for (const lang of ['ua', 'en']) {
         for (const route of ['contacts', 'membership:join-form', 'partnership']) {
           await go(route, lang);
-          const joining = route === 'membership:join-form';
-          assert.equal(await page.locator('.form-availability').count(), joining ? 0 : 1);
+          assert.equal(await page.locator('.form-availability').count(), route === 'contacts' ? 1 : 0);
+          if (route === 'contacts') assert.equal(await page.locator('.form-availability a').innerText(), web3 ? 'Web3Forms' : 'FormSubmit');
           await fill();
-          assert.equal(await page.locator('#message').evaluate(field => field.required), !joining);
-          assert.equal(await page.locator('label[for="message"] .required-mark').count(), joining ? 0 : 1);
-          const skipMessage = joining && width === 390;
+          assert.equal(await page.locator('#message').evaluate(field => field.required), route === 'contacts');
+          assert.equal(await page.locator('label[for="message"] .required-mark').count(), route === 'contacts' ? 1 : 0);
+          const skipMessage = route !== 'contacts' && width === 390;
           if (skipMessage) await page.locator('#message').fill('');
-          if (!joining) {
+          if (route === 'contacts') {
             assert.equal(await page.locator('#phone').count(), 0);
           } else {
             assert.match(await page.locator('label[for="name"]').innerText(), lang === 'ua' ? /Прізвище, ім’я та по батькові/ : /Surname, first name and patronymic/);
@@ -100,23 +111,31 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
           const payload = requests.at(-1);
           assert.equal(payload.name, 'Local Test <example>');
           assert.equal(payload.email, 'example@example.invalid');
-          assert.equal(payload.phone, joining ? phone : undefined);
-          assert.equal(payload._replyto, payload.email);
-          assert.equal(payload._template, 'table');
-          assert.equal(payload._honey, '');
+          assert.equal(payload.phone, route === 'contacts' ? undefined : phone);
+          if (web3) {
+            assert.equal(payload.access_key, key);
+            assert.ok(payload.subject);
+            assert.ok(!Object.keys(payload).some(field => field.startsWith('_')));
+          } else {
+            assert.ok(!('access_key' in payload));
+            assert.equal(payload._replyto, payload.email);
+            assert.equal(payload._template, 'table');
+            assert.equal(payload._honey, '');
+          }
           assert.ok(payload.form && payload.topic);
           assert.equal(payload.message, skipMessage ? '' : 'Mocked request only. Do not send.');
           assert.equal(payload.language, lang === 'ua' ? 'uk' : 'en');
-          assert.match(payload._url, /^https:\/\/makpp\.com\.ua\//);
-          assert.equal(payload._url.includes('C:'), false);
-          assert.equal(payload._url.includes('example.invalid'), false);
+          const pageUrl = web3 ? payload.page_url : payload._url;
+          assert.match(pageUrl, /^https:\/\/makpp\.com\.ua\//);
+          assert.equal(pageUrl.includes('C:'), false);
+          assert.equal(pageUrl.includes('example.invalid'), false);
           assert.equal(await page.locator('.form-email-action').isVisible(), false);
           assert.equal(await page.locator('form [type="submit"]').isEnabled(), true);
           assert.equal(await page.locator('#name').inputValue(), 'Local Test <example>');
           if (width === 390 && lang === 'ua' && route === 'contacts') await page.locator('.form-shell').screenshot({ path: path.join(os.tmpdir(), 'makpp-form-mobile.png') });
           if (route === 'membership:join-form') {
             assert.equal(payload.topic, lang === 'ua' ? 'Членство' : 'Membership');
-            assert.equal(new URL(payload._url).hash, '#membership:join-form');
+            assert.equal(new URL(pageUrl).hash, '#membership:join-form');
             assert.ok(!('membership_level' in payload));
             assert.equal(payload.membership_fee, lang === 'ua' ? '600 грн на рік' : 'UAH 600 per year');
           }
@@ -129,22 +148,22 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
         await submit();
         await waitState('sent');
         assert.equal(requests.at(-1).course, title);
-        assert.ok(requests.at(-1)._subject.endsWith(title));
+        assert.ok(requests.at(-1)[web3 ? 'subject' : '_subject'].endsWith(title));
       }
     }
 
-    await go('membership:join-form');
+    await go('partnership');
     await fill();
     await page.locator('#phone').fill('123abc');
     const beforeInvalid = requests.length;
     await submit();
     await waitState('invalid');
     assert.equal(requests.length, beforeInvalid);
-    assert.match(await page.locator('#join-form-phone-error').innerText(), /номер телефону/);
+    assert.match(await page.locator('#partnership-form-phone-error').innerText(), /номер телефону/);
     await page.locator('#phone').fill(phone);
     mode = 'server';
     await submit();
-    await waitState('failed');
+    await waitState('uncertain');
     const fallback = new URL(await page.locator('.form-email-action').getAttribute('href'));
     assert.ok(fallback.searchParams.get('body').includes(phone));
     await page.locator('[data-lang="en"]').click();
@@ -156,13 +175,22 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
     assert.ok(!('phone' in requests.at(-1)));
 
     for (const lang of ['ua', 'en']) {
-      for (const [responseMode, expected] of [['rejected', 'failed'], ['server', 'failed'], ['rate-limit', 'failed'], ['network', 'uncertain'], ['html', 'uncertain'], ['unknown', 'uncertain'], ['activation', 'activation'], ['timeout', 'uncertain']]) {
-        await go('contacts', lang);
+      for (const [responseMode, expected] of [['rejected', 'failed'], ['server', 'uncertain'], ['rate-limit', 'limited'], ['network', 'uncertain'], ['html', 'unexpected'], ['unknown', 'unexpected'], ['activation', 'activation'], ['timeout', 'timeout']]) {
+        await go(responseMode === 'network' ? 'membership:join-form' : 'contacts', lang);
         await fill();
         mode = responseMode;
-        if (mode === 'timeout') await page.evaluate(() => { window.__shortFormTimeout = true; });
+        const before = requests.length;
         await submit();
+        if (mode === 'timeout') {
+          await waitState('sending');
+          await page.clock.fastForward(web3 ? 30000 : 135000);
+        }
         await waitState(expected);
+        assert.equal(requests.length, before + 1, 'Never retry a submission automatically');
+        const status = await page.locator('.form-status').innerText();
+        assert.doesNotMatch(status, /проблему зі з'єднанням|connection problem/i);
+        if (['uncertain', 'unexpected', 'timeout'].includes(expected)) assert.match(status, /дублікат|duplicate/);
+        assert.match(await page.locator('.form-email-action').innerText(), /iacpp\.info@gmail\.com/);
         assert.equal(await page.locator('#name').inputValue(), 'Local Test <example>');
         assert.equal(await page.locator('#email').inputValue(), 'example@example.invalid');
         assert.equal(await page.locator('#message').inputValue(), 'Mocked request only. Do not send.');
@@ -194,9 +222,12 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
     await waitState('sending');
     const pendingResult = await pendingRequest;
     if (pendingResult.error) throw pendingResult.error;
+    await page.clock.fastForward(12000);
+    assert.match(await page.locator('.form-status').innerText(), /Ще чекаємо/);
     await page.locator('[data-lang="en"]').click();
+    if (!web3) await page.clock.fastForward(101000);
     assert.equal(await page.locator('form [type="submit"]').isDisabled(), true);
-    assert.match(await page.locator('.form-status').innerText(), /Sending/);
+    assert.match(await page.locator('.form-status').innerText(), /Still waiting/);
     await page.evaluate(() => { location.hash = '#education'; });
     await page.waitForURL('**#education');
     await page.goBack();
@@ -212,9 +243,11 @@ const base = pathToFileURL(path.resolve(__dirname, '../index.html')).href;
 
     assert.equal(unexpectedRequests, 0);
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ mockedRequests: requests.length, realSubmissions: 0, payloads: 'passed', successAndFailureStates: 'passed', duplicateProtection: 'passed', languageSwitchDuringSubmission: 'passed', viewports: [390, 1440] }, null, 2));
+    console.log(JSON.stringify({ endpoint, mockedRequests: requests.length, realSubmissions: 0, payloads: 'passed', successAndFailureStates: 'passed', duplicateProtection: 'passed', languageSwitchDuringSubmission: 'passed', viewports: [390, 1440] }, null, 2));
   } finally {
     if (release) release();
     await browser.close();
   }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+verify(true).then(() => verify(false)).catch(error => { console.error(error); process.exitCode = 1; });

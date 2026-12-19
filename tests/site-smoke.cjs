@@ -54,7 +54,7 @@ const visibleAnchor = async (page, id) => {
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     await context.route('**/*', route => {
       if (!['GET', 'HEAD'].includes(route.request().method())) {
-        if (route.request().url() === 'https://formsubmit.co/ajax/iacpp.info@gmail.com' && route.request().method() === 'POST') {
+        if (['https://formsubmit.co/ajax/iacpp.info@gmail.com', 'https://api.web3forms.com/submit'].includes(route.request().url()) && route.request().method() === 'POST') {
           mockedDeliveries += 1;
           return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ success: false }) });
         }
@@ -135,8 +135,8 @@ const visibleAnchor = async (page, id) => {
           if (!button.disabled) throw new Error('Submit button was not locked');
           button.click();
         });
-        await page.locator('.form-status[data-state="failed"]').waitFor();
-        assert.match(await page.locator('.form-status').innerText(), lang === 'ua' ? /не надіслано/ : /not been sent/);
+        await page.locator('.form-status[data-state="uncertain"]').waitFor();
+        assert.match(await page.locator('.form-status').innerText(), lang === 'ua' ? /дублікат/ : /duplicate/);
         assert.equal(await page.locator('#name').inputValue(), 'Test <example>');
         assert.equal(await page.locator('#message').inputValue(), 'Local validation test. Do not send.');
         assert.equal(await page.locator('form [type="submit"]').isEnabled(), true);
