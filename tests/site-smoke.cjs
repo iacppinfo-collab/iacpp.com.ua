@@ -82,7 +82,8 @@ const visibleAnchor = async (page, id) => {
           assert.ok(state.scrollWidth <= state.width, `${route}/${lang}/${width} has horizontal page overflow: ${state.scrollWidth}`);
           assert.equal(state.lang, lang === 'ua' ? 'uk' : 'en');
           if (!membershipEnabled) {
-            assert.equal(await page.locator('a[href*="membership"], [data-membership-level], #join-form, option[value="membership"]').count(), 0);
+            assert.equal(await page.locator('a[href*="membership"]:not([href="#membership:join-form"]), [data-membership-level], #join-form, option[value="membership"]').count(), 0);
+            assert.ok(await page.locator('.header-cta[href="#membership:join-form"]').isVisible());
           }
           assert.ok(state.title && state.description);
           assert.ok(!titles.has(state.title), `Duplicate title: ${state.title}`);
@@ -91,7 +92,7 @@ const visibleAnchor = async (page, id) => {
           descriptions.add(state.description);
           if (lang === 'ua' && state.empty.length) unresolved.set(route, state.empty);
           if (route === 'membership') {
-            const price = lang === 'ua' ? '800 грн на рік' : 'UAH 800 per year';
+            const price = lang === 'ua' ? '600 грн на рік' : 'UAH 600 per year';
             assert.deepEqual(await page.locator('.membership-price').allTextContents(), Array(4).fill(price));
             assert.deepEqual(await page.locator('.comparison-price').allTextContents(), Array(4).fill(price));
             assert.equal(await page.locator('.form-membership-price').innerText(), price);
@@ -235,15 +236,45 @@ const visibleAnchor = async (page, id) => {
         }
       }
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    await go(page, 'membership:join-form', 'en');
-    if (membershipEnabled) await visibleAnchor(page, 'join-form');
-    else {
-      assert.equal(new URL(page.url()).hash, '#home');
-      assert.equal(await page.locator('#join-form').count(), 0);
-      await page.reload();
-      assert.equal(await page.locator('#home-title').count(), 1);
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const lang of ['ua', 'en']) {
+        const entries = [['home', '.home-hero'], ['registry', '.page-hero'], ['contacts', '.header-actions']];
+        if (width < 1240) entries.push(['home', '.mobile-nav']);
+        for (const [route, container] of entries) {
+          await go(page, route, lang);
+          if (container === '.mobile-nav') await page.locator('.menu-toggle').click();
+          const button = page.locator(`${container} a[href="#membership:join-form"]`);
+          assert.equal(await button.innerText(), lang === 'ua' ? 'Членство' : 'Membership');
+          await button.click();
+          await page.waitForURL('**#membership:join-form');
+          await visibleAnchor(page, 'join-form');
+          assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'), 'false');
+          assert.equal(await page.locator('#join-form-title').innerText(), lang === 'ua' ? 'Заява на членство' : 'Membership application');
+          assert.equal(await page.locator('#topic').inputValue(), 'membership');
+          const fee = lang === 'ua' ? '600 грн на рік' : 'UAH 600 per year';
+          assert.equal(await page.locator('.form-membership-price').innerText(), fee);
+          assert.ok((await page.locator('meta[name="description"]').getAttribute('content')).includes(fee));
+          assert.equal(await page.locator('#join-form .form-availability').count(), 0);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          if (!membershipEnabled) {
+            assert.equal(await page.locator('.membership-card, .membership-comparison, #membership-level').count(), 0);
+            assert.doesNotMatch(await page.locator('meta[name="description"]').getAttribute('content'), /рівн|membership level/i);
+          }
+        }
+        await page.goBack();
+        await page.waitForURL(width < 1240 ? '**#home' : '**#contacts');
+        await page.goForward();
+        await page.waitForURL('**#membership:join-form');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await visibleAnchor(page, 'join-form');
+        await page.locator('#name').fill('Local test');
+        await page.locator(`[data-lang="${lang === 'ua' ? 'en' : 'ua'}"]`).click();
+        assert.equal(await page.locator('#name').inputValue(), 'Local test');
+        if (!membershipEnabled) assert.equal(await page.locator('#membership-level').count(), 0);
+      }
     }
+    await page.setViewportSize({ width: 390, height: 844 });
 
     for (const article of articles) {
       for (const lang of ['ua', 'en']) {

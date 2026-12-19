@@ -1,4 +1,4 @@
-const MEMBERSHIP_ANNUAL_FEE = 800;
+const MEMBERSHIP_ANNUAL_FEE = 600;
 const FORM_TOPICS = ["membership", "education", "partnership", "media"];
 const FORM_RECIPIENT = "iacpp.info@gmail.com";
 const FORM_ENDPOINT = `https://formsubmit.co/ajax/${FORM_RECIPIENT}`;
@@ -72,24 +72,50 @@ function formCopy(data) {
 
 function accessibleContactForm(data, title, requestedId) {
   const id = requestedId || (currentPageKey() === "partnership" ? "partnership-form" : "contact-form");
-  if (!MEMBERSHIP_ENABLED && id === "join-form") return "";
+  const applicationOnly = id === "join-form" && !MEMBERSHIP_ENABLED;
+  const heading = applicationOnly ? "h1" : "h2";
   const f = data.form;
   const c = formCopy(data);
   const email = data.contacts.find(item => item[0] === "Email")[1];
-  const levels = id === "join-form" ? data.pages.membership.sections.find(section => section[0] === "membershipCards")[3] : [];
+  const levels = id === "join-form" && MEMBERSHIP_ENABLED ? data.pages.membership.sections.find(section => section[0] === "membershipCards")[3] : [];
+  const feeNote = applicationOnly
+    ? `<p>${f.membershipFee}: <strong class="form-membership-price">${membershipPrice(data)}</strong></p>`
+    : "";
   const mark = `<span class="required-mark" aria-hidden="true">*</span><span class="visually-hidden"> (${c.required})</span>`;
   const error = name => `<span class="field-error" id="${id}-${name}-error"></span>`;
   const attrs = name => `required aria-describedby="${id}-${name}-error"`;
+  const withPhone = id === "join-form";
+  const messageRequired = id !== "join-form";
+  const phoneField = withPhone ? `<div class="field">
+        <label for="phone">${f.phone}</label>
+        <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="32" placeholder="+380 XX XXX XX XX" aria-describedby="${id}-phone-error">
+        ${error("phone")}
+      </div>` : "";
   const levelField = levels.length ? `<div class="field field-full"><label for="membership-level">${f.membershipLevel} ${mark}</label><select id="membership-level" name="membership-level" ${attrs("level")}><option value="">${f.membershipLevelPlaceholder}</option>${levels.map(level => `<option value="${level.id}">${level.title}</option>`).join("")}</select>${error("level")}<p class="form-membership-price">${membershipPrice(data)}</p></div>` : "";
   const courseField = id === "contact-form" ? `<div class="field field-full course-field" hidden><label for="course">${c.course}</label><input id="course" name="course" type="text" readonly></div>` : "";
   const topicOptions = f.options.map((label, index) => ({ label, value: FORM_TOPICS[index] }))
-    .filter(option => MEMBERSHIP_ENABLED || option.value !== "membership")
+    .filter(option => applicationOnly ? option.value === "membership" : MEMBERSHIP_ENABLED || option.value !== "membership")
     .map(option => `<option value="${option.value}">${option.label}</option>`).join("");
-  return `<section id="${id}" class="form-shell"><h2 class="section-title" id="${id}-title">${title}</h2><p class="form-required-note">${c.note}</p><p class="form-availability">${c.delivery} <a href="https://formsubmit.co/privacy.pdf" target="_blank" rel="noopener noreferrer">FormSubmit</a>. ${c.privacy}</p><form class="form-grid" data-inquiry-form="${id}" novalidate aria-labelledby="${id}-title"><input class="form-honeypot" type="text" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true"><div class="field"><label for="name">${f.name} ${mark}</label><input id="name" name="name" type="text" autocomplete="name" maxlength="200" placeholder="${f.namePlaceholder}" ${attrs("name")}>${error("name")}</div><div class="field"><label for="email">${f.email} ${mark}</label><input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" ${attrs("email")}>${error("email")}</div>${levelField}<div class="field field-full"><label for="topic">${f.topic} ${mark}</label><select id="topic" name="topic" ${attrs("topic")}>${topicOptions}</select>${error("topic")}</div>${courseField}<div class="field field-full"><label for="message">${f.message} ${mark}</label><textarea id="message" name="message" maxlength="10000" placeholder="${f.messagePlaceholder}" ${attrs("message")}></textarea>${error("message")}</div><div class="field field-full"><button class="btn btn-primary" type="submit">${f.submit}</button><p class="form-status" role="status" aria-live="polite" aria-atomic="true"></p><a class="form-email-action" href="mailto:${email}" hidden>${c.emailAction}</a></div></form></section>`;
+  const deliveryNote = id !== "join-form"
+    ? `<p class="form-availability">${c.delivery} <a href="https://formsubmit.co/privacy.pdf" target="_blank" rel="noopener noreferrer">FormSubmit</a>. ${c.privacy}</p>`
+    : "";
+  return `<section id="${id}" class="form-shell"><${heading} class="section-title" id="${id}-title">${title}</${heading}>${feeNote}<p class="form-required-note">${c.note}</p>${deliveryNote}<form class="form-grid" data-inquiry-form="${id}" novalidate aria-labelledby="${id}-title"><input class="form-honeypot" type="text" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <div class="field${withPhone ? " field-full" : ""}"><label for="name">${withPhone ? f.fullName : f.name} ${mark}</label><input id="name" name="name" type="text" autocomplete="name" maxlength="200" placeholder="${withPhone ? f.fullNamePlaceholder : f.namePlaceholder}" ${attrs("name")}>${error("name")}</div>
+      ${phoneField}
+      <div class="field"><label for="email">${f.email} ${mark}</label><input id="email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="name@example.com" ${attrs("email")}>${error("email")}</div>
+      ${levelField}<div class="field field-full"${applicationOnly ? " hidden" : ""}><label for="topic">${f.topic} ${mark}</label><select id="topic" name="topic" ${attrs("topic")}>${topicOptions}</select>${error("topic")}</div>
+      ${courseField}
+      <div class="field field-full">
+        <label for="message">${f.message} ${messageRequired ? mark : ""}</label>
+        <textarea id="message" name="message" maxlength="10000" placeholder="${f.messagePlaceholder}" ${messageRequired ? attrs("message") : ""}></textarea>
+        ${messageRequired ? error("message") : ""}
+      </div>
+      <div class="field field-full"><button class="btn btn-primary" type="submit">${f.submit}</button><p class="form-status" role="status" aria-live="polite" aria-atomic="true"></p><a class="form-email-action" href="mailto:${email}" hidden>${c.emailAction}</a></div></form></section>`;
 }
 
 function inquiryPayload(form, data) {
   const topic = form.elements.topic.selectedOptions[0].textContent;
+  const phone = form.elements.namedItem("phone")?.value.trim();
   const level = form.elements.namedItem("membership-level")?.selectedOptions[0]?.textContent;
   const course = form.elements.namedItem("course")?.value;
   const url = new URL("https://makpp.com.ua/");
@@ -97,20 +123,25 @@ function inquiryPayload(form, data) {
   url.hash = `${currentPageKey()}:${form.dataset.inquiryForm}`;
   return {
     name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
+    ...(phone ? { phone } : {}),
     topic, message: form.elements.message.value.trim(),
     form: document.getElementById(`${form.dataset.inquiryForm}-title`).textContent,
     language: data.lang,
-    ...(level ? { membership_level: level, membership_fee: membershipPrice(data) } : {}),
+    ...(form.dataset.inquiryForm === "join-form" ? { membership_fee: membershipPrice(data) } : {}),
+    ...(level ? { membership_level: level } : {}),
     ...(course ? { course } : {}),
     _subject: `${data.footer.title}: ${topic}${course ? `: ${course}` : ""}`,
     _replyto: form.elements.email.value.trim(), _template: "table", _honey: "", _url: url.href
   };
 }
 
-function inquiryMailto(payload, data) {
+function inquiryMailto(payload, data, id) {
   const body = [
-    `${data.form.name}: ${payload.name}`, `${data.form.email}: ${payload.email}`,
-    payload.membership_level ? `${data.form.membershipLevel}: ${payload.membership_level} (${payload.membership_fee})` : "",
+    `${id === "join-form" ? data.form.fullName : data.form.name}: ${payload.name}`,
+    payload.phone ? `${data.form.phone}: ${payload.phone}` : "",
+    `${data.form.email}: ${payload.email}`,
+    payload.membership_level ? `${data.form.membershipLevel}: ${payload.membership_level}` : "",
+    payload.membership_fee ? `${data.form.membershipFee}: ${payload.membership_fee}` : "",
     payload.course ? `${formCopy(data).course}: ${payload.course}` : "", payload.message
   ].filter(Boolean).join("\n");
   return `mailto:${FORM_RECIPIENT}?subject=${encodeURIComponent(payload._subject)}&body=${encodeURIComponent(body)}`;
@@ -173,7 +204,7 @@ function bindInquiryForms(data) {
       Object.entries(draft.values).forEach(([name, value]) => { if (form.elements.namedItem(name)) form.elements.namedItem(name).value = value; });
       form.dataset.courseKey = draft.courseKey;
     } else {
-      form.elements.topic.value = id === "partnership-form" ? "partnership" : MEMBERSHIP_ENABLED ? "membership" : "education";
+      form.elements.topic.value = id === "partnership-form" ? "partnership" : form.elements.topic.options[0].value;
     }
     if (!form.elements.topic.value) form.elements.topic.selectedIndex = 0;
     if (form.dataset.courseKey && form.elements.course) {
@@ -182,10 +213,13 @@ function bindInquiryForms(data) {
     }
     const c = formCopy(data);
     renderFormDeliveryState(form, data);
-    const fields = [...form.querySelectorAll("[required]")];
+    const fields = [...form.querySelectorAll('[required], input[type="tel"]')];
     const validate = field => {
       const value = field.value.trim();
-      const message = !value ? c.missing : field.type === "email" && (field.validity.typeMismatch || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) ? c.email : "";
+      let message = "";
+      if (!value && field.required) message = c.missing;
+      else if (field.type === "email" && (field.validity.typeMismatch || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) message = c.email;
+      else if (field.type === "tel" && value && !/^\+?\d{7,15}$/.test(value.replace(/[\s()-]/g, ""))) message = data.form.phoneError;
       field.setAttribute("aria-invalid", String(!!message));
       document.getElementById(field.getAttribute("aria-describedby")).textContent = message;
       return !message;
@@ -213,7 +247,7 @@ function bindInquiryForms(data) {
       }
       rememberFormDrafts();
       const payload = inquiryPayload(form, data);
-      const state = { status: "sending", mailto: inquiryMailto(payload, data) };
+      const state = { status: "sending", mailto: inquiryMailto(payload, data, id) };
       formDeliveryStates.set(id, state);
       if (form.elements.namedItem("_honey").value) {
         state.status = "failed";
@@ -275,14 +309,19 @@ function updatePageMetadata(data) {
   const key = currentPageKey();
   const page = data.pages[key];
   const ua = data.lang === "uk";
-  const title = key === "home" ? data.homePage.title : page?.title || data.home;
+  const applicationOnly = key === "membership" && !MEMBERSHIP_ENABLED;
+  const title = applicationOnly ? data.form.membershipTitle : key === "home" ? data.homePage.title : page?.title || data.home;
   const descriptions = ua ? {
-    membership: `Рівні членства МАКПП: вимоги, переваги, знижки та форма заяви. Вартість кожного рівня: ${membershipPrice(data)}.`,
+    membership: applicationOnly
+      ? `Заява на членство в МАКПП. Вартість членства: ${membershipPrice(data)}.`
+      : `Рівні членства МАКПП: вимоги, переваги, знижки та форма заяви. Вартість кожного рівня: ${membershipPrice(data)}.`,
     courses: "Курси МАКПП для фахівців психічного здоров'я. Наявна інформація про програми та звернення щодо набору.",
     webinars: "Вебінари МАКПП: теми, наявна інформація про формат і звернення щодо участі.",
     news: "Статті МАКПП про клінічну психологію, психотерапію, професійний розвиток і психічне здоров'я."
   } : {
-    membership: `IACPP membership levels: eligibility, benefits, discounts and the application form. Each level costs ${membershipPrice(data)}.`,
+    membership: applicationOnly
+      ? `Apply for IACPP membership. Membership fee: ${membershipPrice(data)}.`
+      : `IACPP membership levels: eligibility, benefits, discounts and the application form. Each level costs ${membershipPrice(data)}.`,
     courses: "IACPP courses for mental health professionals. Available programme information and enrollment enquiries.",
     webinars: "IACPP webinars: topics, available format information and participation enquiries.",
     news: "IACPP articles on clinical psychology, psychotherapy, professional development and mental health."

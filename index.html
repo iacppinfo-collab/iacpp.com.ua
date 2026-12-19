@@ -1449,8 +1449,7 @@ select:focus {
     backdrop-filter: none;
   }
 
-  .desktop-nav,
-  .header-cta {
+  .desktop-nav {
     display: none;
   }
 
@@ -1461,6 +1460,7 @@ select:focus {
 
   .menu-toggle {
     display: block;
+    flex: none;
   }
 
   .mobile-panel {
@@ -1589,6 +1589,16 @@ select:focus {
 
   .brand {
     min-width: 0;
+    gap: 8px;
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .header-cta {
+    padding: 9px 10px;
+    font-size: 14px;
   }
 
   .header-inner {
@@ -1772,15 +1782,15 @@ select:focus {
 }
 </style>
   <link rel="stylesheet" href="assets/home-page.css?v=20261102-1">
-<link rel="stylesheet" href="assets/site-forms.css?v=20261109-1">
+<link rel="stylesheet" href="assets/site-forms.css?v=20261219-1">
 <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="assets/registry.css?v=20261201-1">
+<link rel="stylesheet" href="assets/registry.css?v=20261219-1">
 </head>
 <body>
   <header class="site-header" data-header></header>
   <main id="main" tabindex="-1"></main>
   <footer class="site-footer" data-footer></footer>
-<script src="assets/site-forms.js?v=20261109-2"></script>
+<script src="assets/site-forms.js?v=20261219-6"></script>
 <script src="assets/registry-config.js?v=20261202-1"></script>
 <script src="assets/registry-data.js?v=20261207-1"></script>
 <script src="assets/registry.js?v=20261207-1"></script>
@@ -1788,7 +1798,7 @@ select:focus {
 // Content editing: change navigation, cards, pages, documents, courses, contacts and translations here.
 const LANG_KEY = "makpp-language";
 const DEFAULT_LANG = "ua";
-// Set to true to restore membership pages, navigation, buttons and form topics.
+// The application stays available independently of the full membership page and menu.
 const MEMBERSHIP_ENABLED = false;
 
 const DATA = {
@@ -1798,7 +1808,6 @@ const DATA = {
     otherLang: "en",
     skip: "До основного змісту",
     brandSub: "Клінічна психологія та психотерапія",
-    join: "Приєднатися",
     learnMore: "Дізнатися більше",
     goTo: "Перейти",
     details: "Детальніше",
@@ -1934,10 +1943,15 @@ const DATA = {
       title: "Написати нам",
       partnershipTitle: "Запит на партнерство",
       membershipTitle: "Заява на членство",
+      membershipFee: "Вартість членства",
       membershipLevel: "Рівень членства",
       membershipLevelPlaceholder: "Оберіть рівень членства",
       name: "Ім'я",
       namePlaceholder: "Ваше ім'я",
+      fullName: "Прізвище, ім’я та по батькові",
+      fullNamePlaceholder: "Ваше повне ім’я",
+      phone: "Контактний номер телефону",
+      phoneError: "Введіть номер телефону з 7–15 цифр. Можна використовувати + на початку, пробіли, дужки та дефіси.",
       email: "Email",
       topic: "Тема",
       options: ["Членство", "Навчання", "Партнерство", "Медіа-запит"],
@@ -1955,7 +1969,6 @@ const DATA = {
     otherLang: "ua",
     skip: "Skip to main content",
     brandSub: "Clinical psychology and psychotherapy",
-    join: "Join us",
     learnMore: "Learn more",
     goTo: "Open",
     details: "Details",
@@ -2091,10 +2104,15 @@ const DATA = {
       title: "Write to us",
       partnershipTitle: "Partnership request",
       membershipTitle: "Membership application",
+      membershipFee: "Membership fee",
       membershipLevel: "Membership level",
       membershipLevelPlaceholder: "Choose a membership level",
       name: "Name",
       namePlaceholder: "Your name",
+      fullName: "Surname, first name and patronymic",
+      fullNamePlaceholder: "Your full name",
+      phone: "Contact phone number",
+      phoneError: "Enter a phone number with 7 to 15 digits. You can use a leading +, spaces, parentheses and hyphens.",
       email: "Email",
       topic: "Topic",
       options: ["Membership", "Education", "Partnership", "Media request"],
@@ -2932,6 +2950,10 @@ function renderSite(lang = getLanguage()) {
   if (currentPageKey() === "registry") window.MemberRegistry?.mount(lang);
 }
 
+function membershipButton(data, classes) {
+  return `<a class="btn ${classes}" href="${localizedHref("membership.html#join-form")}" title="${data.form.membershipTitle}">${data.pages.membership.title}</a>`;
+}
+
 function renderHeader(data, lang) {
   const file = currentFile();
   const navigation = data.nav.filter(item => MEMBERSHIP_ENABLED || item.href !== "membership.html");
@@ -2948,14 +2970,14 @@ function renderHeader(data, lang) {
       <nav class="desktop-nav" aria-label="${data.navLabel}">${navigation.map(item => desktopItem(item, file, lang)).join("")}</nav>
       <div class="header-actions">
         ${languageSwitch(data, lang)}
-        ${MEMBERSHIP_ENABLED ? `<a class="btn btn-gold header-cta" href="${localizedHref("membership.html#join-form", lang)}">${data.join}</a>` : ""}
+        ${membershipButton(data, "btn-gold header-cta")}
       </div>
       <button class="menu-toggle" type="button" aria-label="${data.openMenu}" aria-expanded="false" aria-controls="mobile-menu"><span></span><span></span><span></span></button>
     </div>
     <div class="mobile-panel" id="mobile-menu" inert aria-hidden="true">
       <nav class="mobile-nav" aria-label="${data.mobileNavLabel}">
         ${navigation.map(item => mobileItem(item, lang)).join("")}
-        ${MEMBERSHIP_ENABLED ? `<a class="btn btn-gold" href="${localizedHref("membership.html#join-form", lang)}">${data.join}</a>` : ""}
+        ${membershipButton(data, "btn-gold")}
       </nav>
     </div>`;
 }
@@ -3029,7 +3051,7 @@ function renderHome(data) {
           <p class="home-kicker">${h.eyebrow}</p>
           <h1 id="home-title">${h.title}</h1>
           <p class="home-lead">${h.lead}</p>
-          <div class="home-actions">${MEMBERSHIP_ENABLED ? `<a class="btn home-button-primary" href="${link("membership.html#join-form")}">${data.join}</a>` : ""}<a class="home-text-link" href="${link("idea-history.html")}">${data.learnMore}<span aria-hidden="true">&#8599;</span></a></div>
+          <div class="home-actions">${membershipButton(data, "home-button-primary")}<a class="home-text-link" href="${link("idea-history.html")}">${data.learnMore}<span aria-hidden="true">&#8599;</span></a></div>
         </div>
         <div class="home-brand-visual"><img class="hero-logo" src="assets/makpp-hero-logo.svg" alt="${ua ? "Логотип МАКПП" : "IACPP logo"}" width="360" height="360" decoding="async"><span>${data.footer.title}</span></div>
       </div>
@@ -3043,6 +3065,13 @@ function renderHome(data) {
 
 function renderPage(data, pageKey) {
   const page = data.pages[pageKey] || data.pages.about;
+  if (pageKey === "membership" && !MEMBERSHIP_ENABLED) {
+    document.getElementById("main").innerHTML = `
+      <div class="container content-panel membership-application">
+        ${contactForm(data, data.form.membershipTitle, "join-form")}
+      </div>`;
+    return;
+  }
   const renderedSections = page.sections.map(section => renderSection(section, data)).join("");
   const isArticlePage = page.sections.length === 1 && page.sections[0][0] === "article";
   document.getElementById("main").innerHTML = `
@@ -3051,6 +3080,7 @@ function renderPage(data, pageKey) {
         <nav class="breadcrumbs" aria-label="${data.breadcrumbsLabel}"><a href="index.html${langQuery(getLanguage())}">${data.home}</a><span>/</span><span>${page.title}</span></nav>
         <h1 class="page-title">${page.title}</h1>
         ${page.lead ? `<p class="lead">${page.lead}</p>` : ""}
+        ${pageKey === "registry" ? membershipButton(data, "btn-primary registry-join") : ""}
       </div>
     </section>
     <section class="section${isArticlePage ? " article-page-section" : ""}">
@@ -3308,7 +3338,7 @@ function standaloneRouteFromHash() {
   let raw = window.location.hash.slice(1);
   try { raw = decodeURIComponent(raw); } catch (_error) {}
   const [page = "home", anchor = ""] = raw.split(":");
-  if (!MEMBERSHIP_ENABLED && page === "membership") return { page: "home", anchor: "", redirected: true };
+  if (!MEMBERSHIP_ENABLED && page === "membership" && anchor !== "join-form") return { page: "home", anchor: "", redirected: true };
   if (page === "education" && ["programs", "supervision"].includes(anchor)) return { page: anchor, anchor: "" };
   return { page: page || "home", anchor };
 }

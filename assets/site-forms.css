@@ -22,6 +22,7 @@
 .membership-card-number { color: var(--navy); }
 .breadcrumbs { overflow-wrap: anywhere; }
 
+.membership-application { max-width: 820px; padding-block: 24px 56px; }
 .membership-price {
   margin: 18px 0 0;
   color: var(--navy);
@@ -78,4 +79,9 @@
   .comparison-table th, .comparison-table td { padding: 12px; }
   .header-inner { gap: 6px; }
   .lang-option { min-width: 40px; min-height: 44px; }
+}
+
+@media (max-width: 389px) {
+  .brand-text { display: none; }
+  .header-cta { font-size: 13px; padding-inline: 8px; }
 }
