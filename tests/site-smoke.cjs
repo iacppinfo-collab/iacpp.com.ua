@@ -18,12 +18,18 @@ const dataFrom = html => {
   return JSON.parse(vm.runInNewContext(script.slice(0, script.indexOf('\nfunction getLanguage')) + `
     JSON.stringify(Object.fromEntries(['ua', 'en'].map(lang => [lang, {
       levels: DATA[lang].pages.membership.sections.find(s => s[0] === 'membershipCards')[3],
-      documents: DATA[lang].pages.documents,
+      statute: DATA[lang].pages.documents.sections[0][1][0],
       courses: DATA[lang].pages.courses.sections[0],
       webinars: DATA[lang].pages.webinars.sections[0]
     }])))`));
 };
-assert.deepEqual(dataFrom(source), dataFrom(original), 'Eligibility, benefits, document data and course facts must not change');
+assert.deepEqual(dataFrom(source), dataFrom(original), 'Eligibility, benefits, statute and course facts must not change');
+const regulatoryDocuments = [
+  { ua: 'Статут ГО МАКПП', en: 'IACPP Statute', href: 'assets/statut-makpp.pdf' },
+  { ua: 'Етичний кодекс', en: 'Code of Ethics', href: 'assets/etychnyi-kodeks-makpp.pdf' },
+  { ua: 'Положення про членство', en: 'Membership Regulation', href: 'assets/polozhennia-pro-chlenstvo-makpp.pdf' }
+];
+for (const { href } of regulatoryDocuments) assert.ok(fs.statSync(path.join(root, href)).size > 0, href);
 const documentRenderer = html => html.slice(html.indexOf('function documentsBlock'), html.indexOf('function contactsBlock')).replace(/\r\n/g, '\n');
 assert.equal(documentRenderer(source), documentRenderer(original), 'Document markup, including the Code of Ethics, must remain unchanged');
 for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)) if (match[1].trim()) new vm.Script(match[1]);
@@ -91,6 +97,12 @@ const visibleAnchor = async (page, id) => {
           titles.add(state.title);
           descriptions.add(state.description);
           if (lang === 'ua' && state.empty.length) unresolved.set(route, state.empty);
+          if (route === 'documents') {
+            const documents = await page.locator('.document-row').evaluateAll(rows => rows.map(row => [
+              row.querySelector('h3').textContent, row.querySelector('a').getAttribute('href')
+            ]));
+            assert.deepEqual(documents, regulatoryDocuments.map(doc => [doc[lang], doc.href]));
+          }
           if (route === 'membership') {
             const price = lang === 'ua' ? '600 грн на рік' : 'UAH 600 per year';
             assert.deepEqual(await page.locator('.membership-price').allTextContents(), Array(4).fill(price));
